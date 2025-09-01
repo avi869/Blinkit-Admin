@@ -1,0 +1,211 @@
+package com.example.adminblinkit
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContentProviderCompat.requireContext
+import androidx.core.content.ContextCompat
+import androidx.core.content.ContextCompat.startActivity
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.lifecycleScope
+import com.example.adminblinkit.activity.AuthMainActivity
+import com.example.adminblinkit.adapter.AdapterProduct
+import com.example.adminblinkit.adapter.CategoriesAdapter
+import com.example.adminblinkit.databinding.EditProductLayoutBinding
+import com.example.adminblinkit.databinding.FragmentHomeBinding
+import com.example.adminblinkit.models.Category
+import com.example.adminblinkit.models.Product
+import com.example.adminblinkit.viewModel.AdminViewModel
+import kotlinx.coroutines.launch
+
+
+class HomeFragment : androidx.fragment.app.Fragment() {
+
+    private lateinit var binding: FragmentHomeBinding
+    private lateinit var adapterProduct: AdapterProduct
+    private val viewModel: AdminViewModel by viewModels()
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View? {
+        // Inflate the layout for this fragment
+        binding = FragmentHomeBinding.inflate(inflater, container,false)
+
+        // Initialize the adapter here to prevent the crash
+        adapterProduct = AdapterProduct(::onEditButtonClicked)
+        binding.rvProducts.adapter = adapterProduct
+
+        setCategories()
+        setStatusBarColour()
+        searchProduct()
+        getAllTheProducts("All")
+        onLogOut()
+
+        return binding.root
+    }
+
+    private fun onLogOut(){
+        binding.tbHomeFragment.setOnMenuItemClickListener{
+            when(it.itemId){
+                R.id.menuLogout ->{
+                    logOutUser()
+                    true
+                }
+                else -> {false
+                }
+            }
+        }
+    }
+
+    private fun logOutUser(){
+
+            val builder = AlertDialog.Builder(requireContext())
+            val alertDialog = builder.create()
+            builder.setTitle("Log out")
+                .setMessage("Do you want to log out ?")
+                .setPositiveButton("Yes"){_,_->
+                    viewModel.logOutUser()
+                    startActivity(Intent(requireContext() , AuthMainActivity::class.java))
+                    requireActivity().finish()
+                }
+                .setNegativeButton("No"){_,_->
+                    alertDialog.dismiss()
+                }
+                .show()
+                .setCancelable(false)
+    }
+
+    private fun searchProduct() {
+        binding.searchEt.addTextChangedListener(object : TextWatcher{
+
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+
+            }
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+               val query = s.toString().trim()
+                adapterProduct.filter?.filter(query)
+            }
+
+            override fun afterTextChanged(s: Editable?) {
+
+            }
+
+        })
+    }
+
+    private fun getAllTheProducts(category: String) {
+
+        binding.shimmerViewContainer.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            viewModel.fetchAllTheProduct(category).collect{
+
+                if (it.isEmpty()) {
+                    binding.rvProducts.visibility = View.GONE
+                    binding.tvText.visibility = View.VISIBLE
+                }
+                else {
+                    binding.rvProducts.visibility = View.VISIBLE
+                    binding.tvText.visibility = View.GONE
+                }
+
+                adapterProduct.differ.submitList(it)
+                adapterProduct.originalList = it as ArrayList<Product>
+
+                binding.shimmerViewContainer.visibility = View.GONE
+            }
+        }
+    }
+
+
+    private fun setCategories() {
+        val categoryList = ArrayList<Category>()
+
+        val minSize = minOf(Constants.allProductCategory.size, Constants.allProductCategoryIcon.size)
+        for (i in 0 until minSize) {
+            categoryList.add(Category(Constants.allProductCategory[i], Constants.allProductCategoryIcon[i]))
+        }
+
+
+        binding.rvCategories.adapter = CategoriesAdapter(categoryList, ::onCategoryClicked)
+  }
+
+   private fun onCategoryClicked(categories: Category){
+        getAllTheProducts(categories.category)
+    }
+
+    private fun onEditButtonClicked(product : Product) {
+        val editProduct = EditProductLayoutBinding.inflate(LayoutInflater.from(requireContext()))
+        editProduct.apply {
+            etProductUnit.setText(product.productUnit)
+            etProductType.setText(product.productType)
+            etProductTitle.setText(product.productTitle)
+            etProductQuantity.setText(product.productQuantity.toString())
+            etProductPrice.setText(product.productPrice.toString())
+            etProductStock.setText(product.productStock.toString())
+            etProductCategory.setText(product.productCategory)
+        }
+        val dialog = AlertDialog.Builder(requireContext())
+            .setView(editProduct.root)
+            .create()
+        dialog.show()
+
+
+    editProduct.btnEdit.setOnClickListener{
+        editProduct.apply {
+            etProductTitle.isEnabled = true
+            etProductQuantity.isEnabled = true
+            etProductUnit.isEnabled = true
+            etProductPrice.isEnabled = true
+            etProductStock.isEnabled = true
+            etProductCategory.isEnabled = true
+            etProductType.isEnabled = true
+        }
+    }
+        setAutoCompleteTextViews(editProduct)
+
+        // to edit in existing data
+        editProduct.btnSave.setOnClickListener{
+
+            lifecycleScope.launch {
+            product.productTitle = editProduct.etProductTitle.text.toString()
+            product.productQuantity = editProduct.etProductQuantity.text.toString().toInt()
+            product.productUnit = editProduct.etProductUnit.text.toString()
+            product.productPrice = editProduct.etProductPrice.text.toString().toInt()
+            product.productStock = editProduct.etProductStock.text.toString().toInt()
+            product.productCategory = editProduct.etProductTitle.text.toString()
+            product.productType = editProduct.etProductType.text.toString()
+
+            viewModel.savingUpdateProducts(product)
+            }
+            Utils.showToast(requireContext() , "Saved Changes")
+            dialog.dismiss()
+        }
+    }
+
+    private fun setAutoCompleteTextViews(editProduct: EditProductLayoutBinding) {
+        val units = ArrayAdapter(requireContext() , R.layout.show_list, Constants.allUnitsOfProduct)
+        val category = ArrayAdapter(requireContext() , R.layout.show_list, Constants.allProductCategory)
+        val productType = ArrayAdapter(requireContext() , R.layout.show_list, Constants.allProductType)
+    }
+
+    private fun setStatusBarColour() {
+        activity?.window?.apply {
+            val statusBarColors = ContextCompat.getColor(requireContext(), R.color.yellow)
+            statusBarColor = statusBarColors
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            }
+        }
+    }
+}
+
+
